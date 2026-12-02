@@ -124,12 +124,14 @@ GitHub's secondary rate limit punishes. Every rate-limited attempt also counts a
   workers when the activity backlog grows and slots are full while GitHub is not limiting you, and watch the
   `secondary` series of the **Rate-limit waits** panel afterwards. If it rises, the token is the bottleneck, and more
   workers on it will not help.
-- **To cap the whole fleet's rate**, the Temporal SDK has `worker.Options.TaskQueueActivitiesPerSecond`: a limit the
-  Temporal server enforces for the whole task queue, across all workers, unlike the per-worker
-  `WorkerActivitiesPerSecond`. durable-mcp does not set it, and no flag exposes it, so using it means a code change in
-  `serveWorker`. It limits activity starts per second, not concurrency, and setting it also turns off eager activity
-  dispatch. In `temporal task-queue describe --task-queue durable-mcp --task-queue-type activity`, the pollers'
-  `RatePerSecond` of 100000 is the SDK's default, meaning no limit.
+- **To cap the whole fleet's rate**, start the workers with `-activities-per-second` (env
+  `DURABLE_MCP_ACTIVITIES_PER_SECOND`), which sets the Temporal SDK's `worker.Options.TaskQueueActivitiesPerSecond`:
+  a limit the Temporal server enforces for the whole task queue, across all workers, unlike the per-worker
+  `WorkerActivitiesPerSecond`. Give every worker the same value; the default, 0, sets no limit. It limits activity
+  starts per second, not concurrency, and setting it also turns off eager activity dispatch. Each activity is one
+  GitHub request (a retry is another start), so `-activities-per-second 1` keeps the fleet to about one request per
+  second on a shared token. In `temporal task-queue describe --task-queue durable-mcp --task-queue-type activity`,
+  the pollers' `RatePerSecond` of 100000 is the SDK's default, meaning no limit.
 - **Saturation shows** as `temporal_worker_task_slots_available{worker_type="ActivityWorker"}` at 0, and as a rising
   `ApproximateBacklogCount` in `temporal task-queue describe --task-queue durable-mcp --task-queue-type activity`.
   The dashboard has no panel for these; query them in Grafana's Explore view. `temporal_num_pollers` shows each

@@ -95,6 +95,8 @@ func TestParseWorkerFlags(t *testing.T) {
 		"DURABLE_MCP_TASK_QUEUE": "reports-queue",
 		"GITHUB_API_URL":         "https://ghe.example.com/api/v3/",
 		"GITHUB_TOKEN":           "env-token",
+
+		"DURABLE_MCP_ACTIVITIES_PER_SECOND": "2.5",
 	}
 
 	tests := []struct {
@@ -114,9 +116,10 @@ func TestParseWorkerFlags(t *testing.T) {
 			name: "environment",
 			env:  allEnv,
 			want: workerConfig{
-				temporal:     temporalConfig{address: "temporal.internal:7233", namespace: "reports", taskQueue: "reports-queue"},
-				githubAPIURL: "https://ghe.example.com/api/v3/",
-				githubToken:  "env-token",
+				temporal:            temporalConfig{address: "temporal.internal:7233", namespace: "reports", taskQueue: "reports-queue"},
+				githubAPIURL:        "https://ghe.example.com/api/v3/",
+				githubToken:         "env-token",
+				activitiesPerSecond: 2.5,
 			},
 		},
 		{
@@ -124,12 +127,24 @@ func TestParseWorkerFlags(t *testing.T) {
 			args: []string{
 				"-temporal-address", "127.0.0.1:7233", "-temporal-namespace", "dev",
 				"-task-queue", "q", "-github-api-url", "https://api.github.com/",
+				"-activities-per-second", "0.5",
 			},
 			env: allEnv,
 			want: workerConfig{
-				temporal:     temporalConfig{address: "127.0.0.1:7233", namespace: "dev", taskQueue: "q"},
-				githubAPIURL: "https://api.github.com/",
-				githubToken:  "env-token",
+				temporal:            temporalConfig{address: "127.0.0.1:7233", namespace: "dev", taskQueue: "q"},
+				githubAPIURL:        "https://api.github.com/",
+				githubToken:         "env-token",
+				activitiesPerSecond: 0.5,
+			},
+		},
+		{
+			name: "a flag overrides a bad environment value",
+			args: []string{"-activities-per-second", "3"},
+			env:  map[string]string{"DURABLE_MCP_ACTIVITIES_PER_SECOND": "fast"},
+			want: workerConfig{
+				temporal:            temporalConfig{address: "localhost:7233", namespace: "default", taskQueue: "durable-mcp"},
+				githubAPIURL:        "https://api.github.com/",
+				activitiesPerSecond: 3,
 			},
 		},
 	}
@@ -144,6 +159,33 @@ func TestParseWorkerFlags(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("parseWorkerFlags() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseWorkerFlagsRejectsBadRates(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+		env  map[string]string
+		want string
+	}{
+		{"negative flag", []string{"-activities-per-second", "-1"}, nil, "-activities-per-second must be a number of 0 or more"},
+		{"infinite flag", []string{"-activities-per-second", "Inf"}, nil, "-activities-per-second must be a number of 0 or more"},
+		{"NaN flag", []string{"-activities-per-second", "NaN"}, nil, "-activities-per-second must be a number of 0 or more"},
+		{"not a number in env", nil, map[string]string{"DURABLE_MCP_ACTIVITIES_PER_SECOND": "fast"}, `DURABLE_MCP_ACTIVITIES_PER_SECOND: "fast" is not a number`},
+		{"negative env", nil, map[string]string{"DURABLE_MCP_ACTIVITIES_PER_SECOND": "-2"}, "-activities-per-second must be a number of 0 or more"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stderr bytes.Buffer
+			_, err := parseWorkerFlags(tt.args, env(tt.env), &stderr)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("parseWorkerFlags() error = %v, want it to contain %q", err, tt.want)
 			}
 		})
 	}

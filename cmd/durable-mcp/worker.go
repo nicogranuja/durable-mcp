@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"go.temporal.io/sdk/client"
@@ -32,6 +34,9 @@ const (
 	// so a page being fetched can complete instead of being retried
 	// elsewhere.
 	workerStopTimeout = time.Minute
+
+	// envActivitiesPerSecond sets -activities-per-second.
+	envActivitiesPerSecond = "DURABLE_MCP_ACTIVITIES_PER_SECOND"
 )
 
 // workerConfig is the worker's configuration, from flags and the
@@ -41,6 +46,10 @@ type workerConfig struct {
 	metrics      metricsConfig
 	githubAPIURL string
 	githubToken  string
+
+	// activitiesPerSecond is the task queue's activity rate limit, or 0
+	// for none.
+	activitiesPerSecond float64
 }
 
 // parseWorkerFlags reads the worker's configuration. Each flag defaults to
@@ -55,6 +64,10 @@ func parseWorkerFlags(args []string, getenv func(string) string, stderr io.Write
 	cfg.metrics.register(fs, getenv)
 	fs.StringVar(&cfg.githubAPIURL, "github-api-url", envOr(getenv, "GITHUB_API_URL", github.DefaultBaseURL),
 		"GitHub REST API `URL`, for GitHub Enterprise Server (env GITHUB_API_URL)")
+	activitiesPerSecond, envErr := envRate(getenv, envActivitiesPerSecond)
+	fs.Float64Var(&cfg.activitiesPerSecond, "activities-per-second", activitiesPerSecond,
+		"`rate` of activity starts the Temporal server allows on the task queue, across all workers; 0 means no limit (env "+
+			envActivitiesPerSecond+")")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), `durable-mcp worker runs the Temporal worker for repository reports. It
 polls a task queue for the RepositoryReport workflow and its activities,
@@ -77,7 +90,10 @@ Flags:
 	if err := fs.Parse(args); err != nil {
 		return workerConfig{}, err
 	}
-	err := errors.Join(cfg.temporal.check(), cfg.metrics.check())
+	if flagSet(fs, "activities-per-second") {
+		envErr = nil
+	}
+	err := errors.Join(cfg.temporal.check(), cfg.metrics.check(), envErr, checkRate(cfg.activitiesPerSecond))
 	if fs.NArg() > 0 {
 		err = fmt.Errorf("unexpected arguments: %q", fs.Args())
 	}
@@ -87,6 +103,29 @@ Flags:
 		return workerConfig{}, err
 	}
 	return cfg, nil
+}
+
+// envRate returns the rate in the environment variable key, or 0 if it is
+// unset or empty. On a parse error it returns 0 and the error, for the
+// caller to report unless a flag overrides it.
+func envRate(getenv func(string) string, key string) (float64, error) {
+	v := getenv(key)
+	if v == "" {
+		return 0, nil
+	}
+	r, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %q is not a number such as 2.5", key, v)
+	}
+	return r, nil
+}
+
+// checkRate checks an -activities-per-second value.
+func checkRate(r float64) error {
+	if math.IsNaN(r) || math.IsInf(r, 0) || r < 0 {
+		return fmt.Errorf("-activities-per-second must be a number of 0 or more, got %v", r)
+	}
+	return nil
 }
 
 // runWorker runs the worker subcommand until ctx is canceled and returns
@@ -150,6 +189,8 @@ func serveWorker(ctx context.Context, cfg workerConfig, logger *slog.Logger) err
 	w := worker.New(c, cfg.temporal.taskQueue, worker.Options{
 		MaxConcurrentActivityExecutionSize: maxConcurrentActivities,
 		WorkerStopTimeout:                  workerStopTimeout,
+		// Zero leaves the SDK's default, which is no limit.
+		TaskQueueActivitiesPerSecond: cfg.activitiesPerSecond,
 		// The workflow schedules activities by name; see report.Register.
 		DisableRegistrationAliasing: true,
 		// Counts every activity attempt, retries included.
