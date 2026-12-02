@@ -36,24 +36,22 @@ const (
 )
 
 // Register registers the RepositoryReport workflow and the report
-// activities with a worker.
+// activities, under their prefixed names, with a worker.
 //
-// The activities are registered twice: under their prefixed names, and
-// under the unprefixed names they had before the prefix. Renaming them did
-// not need a workflow.GetVersion guard, because the Go SDK matches an
-// activity in history to the workflow's command by the part of the name
-// after the last dot, so a run started before the rename replays as before
-// (TestReplayRecordedHistory checks this). But activities scheduled before
-// the upgrade keep their old names on the server and are dispatched by
-// them. The unprefixed registration can go once no run started before the
-// rename is open, at most a job timeout (a day) after the upgrade.
+// Until v0.1.0 the activities were also registered under the unprefixed
+// names they had before the prefix, for activities scheduled before the
+// rename (2026-11-07). Renaming them did not need a workflow.GetVersion
+// guard: the Go SDK matches an activity in history to the workflow's
+// command by the part of the name after the last dot, so a run started
+// before the rename still replays (TestReplayRecordedHistory checks this).
+// A worker without the old names cannot run an activity task still
+// scheduled under one; see the runbook's deploy notes.
 //
 // The workflow schedules activities by name, never by function, so the
 // worker should set worker.Options.DisableRegistrationAliasing.
 func Register(r worker.Registry, acts *Activities) {
 	r.RegisterWorkflow(RepositoryReport)
 	r.RegisterActivityWithOptions(acts, activity.RegisterOptions{Name: activityPrefix})
-	r.RegisterActivity(acts)
 }
 
 // Phase is the stage a report is in.

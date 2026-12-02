@@ -22,6 +22,11 @@ import (
 //     under the report.* activity names, through serve with auth and
 //     tracing on and a worker without a GitHub token: one page of each.
 //
+// A replay runs no activities, so only the workflow is registered. The
+// first history replays although the worker no longer registers the
+// unprefixed names: the SDK compares the part of an activity name after
+// the last dot.
+//
 // A change to the workflow that would make it decide differently on
 // replay, such as a new activity or a reordered step without a
 // workflow.GetVersion guard, fails this test with a nondeterminism error.

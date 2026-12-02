@@ -124,10 +124,10 @@ Changing what a workflow schedules normally needs a `workflow.GetVersion` guard 
 deterministically.
 
 **Decision.** No `GetVersion` guard. The Go SDK matches an activity in history to the workflow's command by the part of
-the name after the last dot, so a run started under the old names replays under the new ones. The worker registers the
-activities under both names, because activities scheduled before the upgrade keep their old names on the server, and
-sets `DisableRegistrationAliasing`, since the workflow schedules by name. `NormalizeErrorType` maps the old unprefixed
-error types to the new ones, so `job_result` classifies old failures the same way. A replay test runs histories recorded
+the name after the last dot, so a run started under the old names replays under the new ones. Until v0.1.0 the worker
+registered the activities under both names, because activities scheduled before the upgrade keep their old names on
+the server. It sets `DisableRegistrationAliasing`, since the workflow schedules by name. `NormalizeErrorType` maps the
+old unprefixed error types to the new ones, so `job_result` classifies old failures the same way. A replay test runs histories recorded
 from real runs under both the old and the new names.
 
 **Alternatives.** A `GetVersion` branch: the standard tool, but it stays in the workflow code until every old run is
@@ -137,8 +137,8 @@ polling the old queue until its runs finish, and `serve` would need the new queu
 
 **Consequences.** The workflow code has no version branches. The decision rests on an SDK behavior, which the replay
 test pins; if the SDK changed it, that test would fail before a deploy did. Old workers do not know the new names, so
-all workers must be upgraded together. The unprefixed registration can go once no run from before the rename is open,
-at most a job timeout (a day) after the upgrade.
+all workers must be upgraded together. The unprefixed registration could go once no run from before the rename was
+open, at most a job timeout (a day) after the upgrade; v0.1.0 removed it.
 
 ## 7. Telemetry off by default, spans redacted, and the dashboard tested against the code
 

@@ -89,15 +89,10 @@ func RateLimitWaitBuckets() []float64 {
 	return []float64{1, 5, 15, 30, 60, 120, 300, 600, 960, 1800, 3600, 7200, 86400}
 }
 
-// activityNames are the names AttrActivityName can take: the activity
-// names, and the unprefixed names Register also registers.
-var activityNames = func() []string {
-	names := []string{ActivityFetchRepository, ActivityFetchIssuesPage, ActivityFetchPullRequestsPage, ActivityFetchCommitsPage}
-	for _, n := range names[:4] {
-		names = append(names, n[len(activityPrefix):])
-	}
-	return names
-}()
+// activityNames are the names AttrActivityName can take.
+var activityNames = []string{
+	ActivityFetchRepository, ActivityFetchIssuesPage, ActivityFetchPullRequestsPage, ActivityFetchCommitsPage,
+}
 
 // recordFinished counts a report that ended with err. Call it only once
 // the workflow function has returned, never from a deferred function: the

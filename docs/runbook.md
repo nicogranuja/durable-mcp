@@ -208,18 +208,20 @@ new runs schedule. In a mixed fleet, an old worker that picks up such a task fai
 `unable to find activityType=report.FetchIssuesPage`, and that attempt counts against the page's 10. Stopping all
 workers loses nothing: tasks wait in Temporal, and the jobs carry on when the new workers poll.
 
-**The old, unprefixed names stay registered for now.** Activities that were scheduled before the upgrade keep their
-old names on the server, so the worker registers the activities under both names (see `Register` in
-[`internal/report/workflow.go`](../internal/report/workflow.go)). The old names can go once no run started before the
-rename is open, which is at most a job timeout (24 hours) after the last pre-rename worker stopped, and they are due
-to be removed in an upcoming release. Before deploying a release without them, check that no such run is open:
+**The old, unprefixed names are gone as of v0.1.0.** Activities scheduled before the rename (2026-11-07) kept their
+old names (`FetchIssuesPage` and the rest) on the server, so until v0.1.0 the worker also registered the activities
+under those names. A v0.1.0 worker registers only the `report.*` names, and it fails an activity task still scheduled
+under an old name with `unable to find activityType=FetchIssuesPage`, until the page's attempts run out. Workflow
+replay is not affected: the SDK compares the part of the name after the last dot, and the replay test runs a history
+recorded under the old names. Before upgrading a deployment that ran a version from before the rename, check that no
+run started before its last pre-rename worker stopped is still open:
 
 ```sh
 temporal workflow count --query 'WorkflowType = "RepositoryReport" AND ExecutionStatus = "Running" AND StartTime < "YYYY-MM-DDTHH:MM:SSZ"'
 ```
 
-with the time the last pre-rename worker stopped. A deployment still on a version from before the rename should
-upgrade to a release that registers both names first, wait a day, and only then go further.
+If the count is not zero, wait for those runs (at most a job timeout, 24 hours) or upgrade first to commit `6e10ae0`,
+the last one that registers both names.
 
 **Every deploy:**
 

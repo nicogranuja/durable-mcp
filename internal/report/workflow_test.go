@@ -438,25 +438,34 @@ func TestRepositoryReportMissingRepository(t *testing.T) {
 	}
 }
 
-// The worker runs activities under their prefixed names and under the
-// unprefixed names that activities scheduled before the prefix still carry.
-func TestRegisterAddsPrefixedAndLegacyNames(t *testing.T) {
+// The worker runs activities under their prefixed names only. The
+// unprefixed names they had before the prefix were dropped in v0.1.0.
+func TestRegisterAddsPrefixedNamesOnly(t *testing.T) {
 	t.Parallel()
+
+	registered := func(env *testsuite.TestWorkflowEnvironment, name string) (ok bool) {
+		defer func() {
+			if recover() != nil {
+				ok = false
+			}
+		}()
+		env.OnActivity(name, mock.Anything, mock.Anything)
+		return true
+	}
 
 	env := newWorkflowEnv(t)
 	report.Register(env, &report.Activities{})
 	for _, name := range []string{
 		report.ActivityFetchRepository, report.ActivityFetchIssuesPage,
 		report.ActivityFetchPullRequestsPage, report.ActivityFetchCommitsPage,
-		"FetchRepository", "FetchIssuesPage", "FetchPullRequestsPage", "FetchCommitsPage",
 	} {
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Errorf("activity %q is not registered: %v", name, r)
-				}
-			}()
-			env.OnActivity(name, mock.Anything, mock.Anything)
-		}()
+		if !registered(env, name) {
+			t.Errorf("activity %q is not registered", name)
+		}
+	}
+	for _, name := range []string{"FetchRepository", "FetchIssuesPage", "FetchPullRequestsPage", "FetchCommitsPage"} {
+		if registered(env, name) {
+			t.Errorf("activity %q is registered, want only the report.* names", name)
+		}
 	}
 }
