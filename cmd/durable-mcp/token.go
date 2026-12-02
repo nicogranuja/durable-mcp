@@ -26,8 +26,9 @@ with the caller's entry for the MCP server's auth tokens:
   entry: NAME:SHA256     add this line to the -auth-tokens-file of "durable-mcp serve"
 
 The server keeps only the entry, so a leaked tokens file lets no one in.
-To rotate a caller's token, mint a new one for the same name, replace the
-caller's entry, and restart the server.
+To rotate a caller's token, mint a new one for the same name, add its
+entry next to the old one, and restart the server; once the caller has
+switched, remove the old entry and restart again.
 
 Usage:
   durable-mcp token NAME

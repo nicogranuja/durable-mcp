@@ -144,16 +144,18 @@ GitHub's secondary rate limit punishes. Every rate-limited attempt also counts a
 `serve` reads its tokens once, at startup, from `-auth-tokens-file` (env `DURABLE_MCP_AUTH_TOKENS_FILE`) or
 `DURABLE_MCP_AUTH_TOKENS`.
 
+A caller name may have two entries at once, so the old and the new token can both work while the caller switches.
+
 1. Mint a new token for the same caller name: `durable-mcp token alice`. Give the `token:` line to the caller over
    a private channel; it is stored nowhere else.
-2. **Replace** that caller's line in the tokens file with the new `entry:` line. Do not add a second line for the same
-   name: names must be unique, and `serve` refuses to start with `caller "alice" is listed twice`. There is no way
-   to accept the old and the new token for one name at once, and a second name would be a different owner that
-   cannot see the first name's jobs.
-3. Restart every `serve` replica (SIGTERM; requests in flight get up to 10 seconds). Until the caller switches to the
-   new token, its requests get `401 Unauthorized`; the **HTTP requests to /mcp by status** panel shows them, and
-   `serve` logs `Rejected an HTTP request`, at most once every 10 seconds.
+2. **Add** the new `entry:` line to the tokens file, below the old one, and restart every `serve` replica (SIGTERM;
+   requests in flight get up to 10 seconds). Both tokens now authenticate as `alice`.
+3. Once the caller uses the new token, delete the old line and restart again. Requests that still send the old token
+   get `401 Unauthorized`; the **HTTP requests to /mcp by status** panel shows them, and `serve` logs
+   `Rejected an HTTP request`, at most once every 10 seconds.
 
+`serve` refuses to start if a name has a third entry (`caller "alice" has more than 2 tokens`) or if two entries share
+a hash. A second *name* would not do for a rotation: it is a different owner that cannot see the first name's jobs.
 The caller's jobs carry over, because ownership follows the name, not the token. To revoke a leaked token without
 issuing a new one, delete its line and restart.
 

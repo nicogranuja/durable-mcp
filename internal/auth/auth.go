@@ -3,8 +3,10 @@
 //
 // # Tokens
 //
-// The server is configured with [Tokens]: a list of name:hash entries, one
-// per caller, where hash is the hex SHA-256 of the caller's token. The
+// The server is configured with [Tokens]: a list of name:hash entries,
+// where hash is the hex SHA-256 of the caller's token. A caller may have
+// up to [MaxTokensPerCaller] entries, so a rotation can overlap the old
+// and new tokens. The
 // server never holds the tokens themselves, so a leaked configuration file
 // does not let anyone in. [NewToken] mints a token, and [Entry] makes its
 // entry.
@@ -22,8 +24,9 @@
 // # Callers
 //
 // A caller is identified by the entry's name, not by its token, so a token
-// can be rotated (give the name a new token and hash, and restart) without
-// changing who owns which jobs. [Middleware] puts the [Caller] in the
+// can be rotated (add an entry with a new token for the name, restart,
+// then remove the old entry and restart again) without changing who owns
+// which jobs. [Middleware] puts the [Caller] in the
 // request's context, and hands it to the MCP SDK as the request's token
 // info, from which the MCP server reads it.
 package auth
@@ -38,12 +41,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
 // TokenPrefix starts every token that NewToken mints, so that secret
 // scanners and people can recognize one.
 const TokenPrefix = "dmcp_"
+
+// MaxTokensPerCaller is how many tokens one caller name may have at once:
+// the current one and, during a rotation, its replacement.
+const MaxTokensPerCaller = 2
 
 // maxNameLength bounds a caller's name, which is stored in every job the
 // caller starts.
@@ -79,14 +87,17 @@ type entry struct {
 	hash [sha256.Size]byte
 }
 
-// Len returns the number of callers.
-func (t *Tokens) Len() int { return len(t.entries) }
+// Len returns the number of callers. A caller with two tokens counts once.
+func (t *Tokens) Len() int { return len(t.Names()) }
 
-// Names returns the callers' names, in the order they were configured.
+// Names returns the callers' names, each once, in the order they were
+// first configured.
 func (t *Tokens) Names() []string {
-	names := make([]string, len(t.entries))
-	for i, e := range t.entries {
-		names[i] = e.name
+	var names []string
+	for _, e := range t.entries {
+		if !slices.Contains(names, e.name) {
+			names = append(names, e.name)
+		}
 	}
 	return names
 }
@@ -107,8 +118,9 @@ func (t *Tokens) Verify(token string) (Caller, bool) {
 }
 
 // ParseTokens reads token entries, one per line, as "name:hash". Blank
-// lines and lines starting with '#' are ignored. Names must be unique, and
-// so must hashes: two callers with the same token could not be told apart.
+// lines and lines starting with '#' are ignored. A name may appear up to
+// MaxTokensPerCaller times, for a rotation. Hashes must be unique: two
+// callers with the same token could not be told apart.
 //
 // Errors name the line, but never echo a hash.
 func ParseTokens(r io.Reader) (*Tokens, error) {
@@ -168,13 +180,19 @@ func (t *Tokens) add(s string) error {
 		return fmt.Errorf("the hash for %q is the hash of an empty token", name)
 	}
 	e.name = name
+	sameName := 0
 	for _, other := range t.entries {
 		switch {
-		case other.name == name:
-			return fmt.Errorf("caller %q is listed twice", name)
+		case other.hash == e.hash && other.name == name:
+			return fmt.Errorf("caller %q has the same token listed twice", name)
 		case other.hash == e.hash:
 			return fmt.Errorf("callers %q and %q have the same token; give each caller its own", other.name, name)
+		case other.name == name:
+			sameName++
 		}
+	}
+	if sameName >= MaxTokensPerCaller {
+		return fmt.Errorf("caller %q has more than %d tokens; remove the old one once a rotation is done", name, MaxTokensPerCaller)
 	}
 	t.entries = append(t.entries, e)
 	return nil

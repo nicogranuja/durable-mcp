@@ -181,8 +181,9 @@ curl -sS http://mcp.example.internal:8080/mcp \
 ```
 
 A request without a valid token gets `401 Unauthorized` with a `WWW-Authenticate: Bearer` challenge. Rejections are
-logged at most once every 10 seconds, with a count of the ones left out, and never with the token. To rotate a token,
-mint a new one for the same name, replace that caller's entry, and restart the server.
+logged at most once every 10 seconds, with a count of the ones left out, and never with the token. A name may have two
+entries, so a rotation can overlap: mint a new token for the same name, add its entry, restart, and remove the old
+entry once the caller has switched.
 
 Jobs are private to the caller that started them. The caller's name is part of the job ID for an idempotency key, so two
 callers with the same key get two jobs, and it is stored in the job's memo: `job_status`, `job_result`, and `cancel_job`

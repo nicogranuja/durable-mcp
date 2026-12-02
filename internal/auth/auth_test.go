@@ -65,7 +65,12 @@ func TestParseTokensErrors(t *testing.T) {
 		{"short hash", "alice:abcd", "must be 64 hex characters"},
 		{"not hex", "alice:" + strings.Repeat("z", 64), "is not hex"},
 		{"hash of the empty token", "alice:" + auth.Hash(""), "hash of an empty token"},
-		{"duplicate name", alice + "\n" + "alice:" + auth.Hash(bobToken), `line 2: caller "alice" is listed twice`},
+		{"same entry twice", alice + "\n" + alice, `line 2: caller "alice" has the same token listed twice`},
+		{
+			"three tokens for a name",
+			alice + "\n" + auth.Entry("alice", bobToken) + "\n" + auth.Entry("alice", "test-token-third-not-a-secret"),
+			`line 3: caller "alice" has more than 2 tokens`,
+		},
 		{"shared token", alice + "\n" + auth.Entry("bob", aliceToken), `callers "alice" and "bob" have the same token`},
 	}
 	for _, tt := range tests {
@@ -76,6 +81,29 @@ func TestParseTokensErrors(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), auth.Hash(aliceToken)) {
 			t.Errorf("%s: error %q echoes a hash", tt.name, err)
 		}
+	}
+}
+
+// During a rotation a caller has two tokens, and either one verifies as
+// that caller.
+func TestVerifyOverlappingRotation(t *testing.T) {
+	t.Parallel()
+
+	const aliceNewToken = "test-token-alice-new-not-a-secret"
+	tokens := mustTokens(t, auth.Entry("alice", aliceToken), auth.Entry("bob", bobToken), auth.Entry("alice", aliceNewToken))
+	if tokens.Len() != 2 {
+		t.Errorf("Len() = %d, want 2 callers", tokens.Len())
+	}
+	if got := strings.Join(tokens.Names(), ","); got != "alice,bob" {
+		t.Errorf("Names() = %s, want alice,bob", got)
+	}
+	for token, want := range map[string]string{aliceToken: "alice", aliceNewToken: "alice", bobToken: "bob"} {
+		if c, ok := tokens.Verify(token); !ok || c.Name != want {
+			t.Errorf("Verify(%q) = %+v, %v, want %q", token, c, ok, want)
+		}
+	}
+	if _, ok := tokens.Verify("test-token-other-not-a-secret"); ok {
+		t.Error("Verify accepted a token with no entry")
 	}
 }
 
