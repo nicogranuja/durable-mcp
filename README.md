@@ -8,7 +8,9 @@ Instead of holding a tool call open for minutes, a tool starts a job and returns
 the job's status and fetches the result when it is ready. The example job is a GitHub repository report: issues, pull
 requests, and commit activity, fetched through the GitHub REST API with pagination and rate-limit handling.
 
-## Status: work in progress
+## Status
+
+v0.1.0 is the first release; see the [changelog](CHANGELOG.md). Every milestone of the roadmap is done:
 
 - [x] **Foundation:** repository layout, Makefile, CI (race-enabled tests, golangci-lint, govulncheck), and a
       hand-written GitHub REST client with token auth, Link-header pagination, typed errors for primary and secondary
@@ -19,8 +21,8 @@ requests, and commit activity, fetched through the GitHub REST API with paginati
       stdio and streamable HTTP, with a "use it from Claude Code" guide.
 - [x] **Hardening:** idempotent starts, timeouts and cancellation end to end, input validation, an error taxonomy
       agents can act on, OpenTelemetry metrics and traces, a Grafana dashboard, and bearer-token auth.
-- [ ] **Docs and release:** [architecture](docs/architecture.md), [design decisions](docs/decisions.md), an
-      [operations runbook](docs/runbook.md), a Dockerfile (all done), and v0.1.0.
+- [x] **Docs and release:** [architecture](docs/architecture.md), [design decisions](docs/decisions.md), an
+      [operations runbook](docs/runbook.md), a Dockerfile, and v0.1.0.
 
 ## Layout
 
